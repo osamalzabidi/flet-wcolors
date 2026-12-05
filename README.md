@@ -45,7 +45,7 @@ def main(page: ft.Page):
             width=400,
             height=400,
             bgcolor=WColors.AMARANTH,
-            alignment=ft.alignment.center,
+            alignment=ft.Alignment.CENTER,
             border_radius=8,
             content=ft.Text(value="AMARANTH"),
         )
