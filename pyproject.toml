@@ -1,10 +1,16 @@
-[tool.poetry]
+[project]
 name = "flet-wcolors"
-version = "1.1.2"
-description = "help the developer to get many colors without remembering their hex value, and I think it's helpful to get the color with names this will be clear in the code instead hex value!"
-authors = ["Osama Mohammed <osamalzabidi@gmail.com>"]
+version = "2.0.0"
+description = "A friendly, dependency-free color toolkit for Flet — use named colors, generate palettes, and check WCAG contrast without remembering hex codes."
 readme = "README.md"
-license = "MIT"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+
+authors = [
+    { name = "Osama Mohammed", email = "osamalzabidi@gmail.com" }
+]
+
 keywords = [
     "colors",
     "web",
@@ -12,16 +18,55 @@ keywords = [
     "name",
     "flet",
     "toolkit",
-    "tools"
+    "tools",
+    "palette",
+    "wcag",
+    "accessibility",
+    "hsl",
+    "hsv",
 ]
-packages = [{ include = "flet_wcolors", from = "src" }]
+
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: User Interfaces",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
 
 
-[tool.poetry.dependencies]
-python = ">=3.8,<4.0"
-flet = ">=0.25.2,<=0.28.3"
+dependencies = []
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+flet = [
+    "flet>=0.21",
+]
+
+[project.urls]
+Homepage = "https://github.com/osamalzabidi/flet-wcolors"
+Repository = "https://github.com/osamalzabidi/flet-wcolors"
+Issues = "https://github.com/osamalzabidi/flet-wcolors/issues"
+Changelog = "https://github.com/osamalzabidi/flet-wcolors/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["flet_wcolors*"]
+
+[tool.setuptools.package-data]
+flet_wcolors = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
 
 [build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+requires = ["setuptools>=77.0.0"]
+build-backend = "setuptools.build_meta"

@@ -1,4 +1,5 @@
 import flet as ft
+
 from flet_wcolors import WColors
 
 
@@ -21,7 +22,7 @@ def main(page: ft.Page):
             width=400,
             height=400,
             bgcolor=(color := WColors.random()),
-            alignment=ft.alignment.center,
+            alignment=ft.Alignment.CENTER,
             border_radius=8,
             content=ft.Text(value="Click me!", color=WColors.luminance_color(color)),
             on_click=change_color,
@@ -31,4 +32,4 @@ def main(page: ft.Page):
 
 
 if __name__ == "__main__":
-    ft.app(target=main)
+    ft.run(main)

@@ -1,4 +1,5 @@
 import flet as ft
+
 from flet_wcolors import WColors
 
 
@@ -28,12 +29,12 @@ def main(page: ft.Page):
                     width=90,
                     height=90,
                     bgcolor=color,
-                    alignment=ft.alignment.center,
+                    alignment=ft.Alignment.CENTER,
                     border_radius=8,
                     content=ft.Text(
                         value=name,
                         color=WColors.luminance_color(color),
-                        text_align="center",
+                        text_align=ft.TextAlign.CENTER,
                     ),
                 )
                 for name, color in WColors._member_map_.items()
@@ -43,4 +44,4 @@ def main(page: ft.Page):
 
 
 if __name__ == "__main__":
-    ft.app(target=main)
+    ft.run(main)

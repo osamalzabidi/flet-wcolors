@@ -1,75 +1,340 @@
+import colorsys
 import random
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
-if TYPE_CHECKING:
-    from flet.core.types import ColorValue
+ColorInput = Union[str, "WColors", Enum, Tuple[int, int, int], List[int]]
 
 
 class WColors(str, Enum):
+    # Conversions
     @staticmethod
-    def hex_to_rgb(hex_color: str) -> Tuple[int]:
-        hex_color = hex_color.lstrip("#")
-        return tuple(int(hex_color[i : i + 2], 16) for i in range(0, 6, 2))
+    def hex_to_rgb(hex_color) -> Tuple[int, int, int]:
+        """Convert a hex string to an (r, g, b) tuple.
+
+        Supports ``#RGB``, ``#RGBA``, ``#RRGGBB`` and ``#RRGGBBAA``
+        (with or without the leading ``#``). Alpha is ignored.
+        """
+        if isinstance(hex_color, Enum):
+            hex_color = hex_color.value
+        h = str(hex_color).strip().lstrip("#")
+        if len(h) in (3, 4):
+            h = "".join(c * 2 for c in h[:3])
+        elif len(h) in (6, 8):
+            h = h[:6]
+        else:
+            raise ValueError(f"Invalid hex color: {hex_color!r}")
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
 
     @staticmethod
-    def rgb_to_hex(rgb: Tuple[int, int, int]) -> str:
-        return "#" + "".join("{0:02x}".format(int(x)) for x in rgb)
+    def rgb_to_hex(rgb) -> str:
+        """Convert an (r, g, b) iterable into a ``#rrggbb`` string.
+
+        Channel values are clamped to ``[0, 255]``.
+        """
+        r, g, b = (max(0, min(255, int(round(x)))) for x in list(rgb)[:3])
+        return f"#{r:02x}{g:02x}{b:02x}"
 
     @staticmethod
-    def luminance_value(color: "ColorValue|WColors") -> float:
+    def rgb_to_hsl(rgb) -> Tuple[float, float, float]:
+        """Return ``(h, s, l)`` — all channels in ``[0.0, 1.0]``."""
+        r, g, b = (x / 255.0 for x in rgb)
+        h, l, s = colorsys.rgb_to_hls(r, g, b)
+        return h, s, l
+
+    @staticmethod
+    def hsl_to_rgb(hsl) -> Tuple[int, int, int]:
+        """Inverse of :meth:`rgb_to_hsl` — returns an ``(r, g, b)`` tuple."""
+        h, s, l = hsl
+        r, g, b = colorsys.hls_to_rgb(h, l, s)
+        return (round(r * 255), round(g * 255), round(b * 255))
+
+    @staticmethod
+    def rgb_to_hsv(rgb) -> Tuple[float, float, float]:
+        """Return ``(h, s, v)`` — all channels in ``[0.0, 1.0]``."""
+        r, g, b = (x / 255.0 for x in rgb)
+        return colorsys.rgb_to_hsv(r, g, b)
+
+    @staticmethod
+    def hsv_to_rgb(hsv) -> Tuple[int, int, int]:
+        """Inverse of :meth:`rgb_to_hsv` — returns an ``(r, g, b)`` tuple."""
+        r, g, b = colorsys.hsv_to_rgb(*hsv)
+        return (round(r * 255), round(g * 255), round(b * 255))
+
+    # Normalization / introspection
+    @staticmethod
+    def normalize(color) -> str:
+        """Return a normalized ``#rrggbb`` string for any supported input.
+
+        Accepts ``WColors``, ``flet`` color enums, plain color names,
+        raw hex strings, or ``(r, g, b)`` tuples/lists.
+        """
+        return WColors.rgb_to_hex(WColors._to_rgb(color))
+
+    @staticmethod
+    def _to_rgb(color) -> Tuple[int, int, int]:
+        """Internal: convert any supported color input to ``(r, g, b)``."""
+        if isinstance(color, (tuple, list)):
+            return tuple(int(round(x)) for x in color[:3])
+        if isinstance(color, Enum):
+            if isinstance(color, WColors):
+                return WColors.hex_to_rgb(color.value)
+            val = str(color.value)
+            # Try as a WColors name first (e.g. ``ft.Colors.RED.value == "red"``).
+            try:
+                return WColors[val.upper()].rgb
+            except KeyError:
+                pass
+            # Fall back to treating it as a raw hex string.
+            return WColors.hex_to_rgb(val)
+        if isinstance(color, str):
+            s = color.strip()
+            if s.startswith("#"):
+                return WColors.hex_to_rgb(s)
+            try:
+                return WColors[s.upper()].rgb
+            except KeyError:
+                raise ValueError(f"Unknown color name: {color!r}")
+        raise TypeError(f"Cannot interpret color: {color!r}")
+
+    @classmethod
+    def all(cls) -> List["WColors"]:
+        """Return every available color as a list."""
+        return list(cls)
+
+    @classmethod
+    def names(cls) -> List[str]:
+        """Return the name of every available color."""
+        return [member.name for member in cls]
+
+    @classmethod
+    def from_name(cls, name: str) -> Optional["WColors"]:
+        """Case-insensitive lookup, returning ``None`` when not found."""
+        if not isinstance(name, str):
+            return None
+        return cls.__members__.get(name.upper())
+
+    @classmethod
+    def is_valid(cls, name: str) -> bool:
+        """Return ``True`` when ``name`` matches a member of :class:`WColors`."""
+        return isinstance(name, str) and name.upper() in cls.__members__
+
+    # Luminance / accessibility
+    @staticmethod
+    def luminance_value(color) -> float:
+        """Perceived luminance in ``[0.0, 1.0]`` using the classic
+        ``0.299·R + 0.587·G + 0.114·B`` weights.
+
+        Returns ``0.0`` for unrecognized inputs instead of raising.
+        """
         try:
-            if isinstance(color, Enum):
-                color = str(color.value).upper()
-
-            if not color.startswith("#"):
-                color = getattr(WColors, color)
-
-            return (
-                sum(
-                    (p * c)
-                    for p, c in zip([0.299, 0.587, 0.114], WColors.hex_to_rgb(color))
-                )
-                / 255
-            )
-        except ValueError:
+            r, g, b = WColors._to_rgb(color)
+        except (ValueError, TypeError, AttributeError):
             return 0.0
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
 
     @staticmethod
-    def luminance_color(color: "ColorValue|WColors") -> str:
-        """return hex color from color luminance value."""
+    def relative_luminance(color) -> float:
+        """WCAG 2.x relative luminance in ``[0.0, 1.0]``."""
+
+        def channel(c: float) -> float:
+            c /= 255.0
+            return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+        r, g, b = WColors._to_rgb(color)
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+    @staticmethod
+    def luminance_color(color) -> str:
+        """Return ``#000000`` for light backgrounds, ``#ffffff`` for dark."""
         return "#" + ("0" if WColors.luminance_value(color) > 0.5 else "f") * 6
 
     @staticmethod
-    def with_opacity(opacity: Union[int, float], color: "ColorValue") -> str:
+    def best_text_color(background) -> str:
+        """Return ``#000000`` or ``#ffffff`` — whichever contrasts best.
+
+        Uses the WCAG contrast ratio, giving more accurate results than
+        the simple luminance threshold used by :meth:`luminance_color`.
+        """
+        bg = WColors.normalize(background)
+        black_ratio = WColors.contrast_ratio(bg, "#000000")
+        white_ratio = WColors.contrast_ratio(bg, "#ffffff")
+        return "#000000" if black_ratio >= white_ratio else "#ffffff"
+
+    @staticmethod
+    def contrast_ratio(color1, color2) -> float:
+        """WCAG contrast ratio between two colors (``1.0`` – ``21.0``)."""
+        l1 = WColors.relative_luminance(color1)
+        l2 = WColors.relative_luminance(color2)
+        lighter, darker = max(l1, l2), min(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
+
+    # Mixing / blending
+    @staticmethod
+    def with_opacity(opacity: Union[int, float], color) -> str:
+        """Append an opacity component in ``[0, 1]`` to a color."""
         assert 0 <= opacity <= 1, "opacity must be between 0 and 1"
-        color_str = color.value if isinstance(color, Enum) else color
+        color_str = color.value if isinstance(color, Enum) else str(color)
         return f"{color_str},{opacity}"
+
+    @staticmethod
+    def mix_colors(color1, color2, weight: float = 0.9) -> str:
+        """Blend two colors.
+
+        ``weight`` is the proportion of ``color1`` in the result, so the
+        default ``0.9`` means 90 % of ``color1`` and 10 % of ``color2``.
+        """
+        assert 0 <= weight <= 1, "weight must be between 0 and 1"
+        c1 = WColors._to_rgb(color1)
+        c2 = WColors._to_rgb(color2)
+        return WColors.rgb_to_hex(
+            tuple(a * weight + b * (1 - weight) for a, b in zip(c1, c2))
+        )
+
+    @staticmethod
+    def mix_dark(color, weight: float = 0.9) -> str:
+        """Return a darkened version of ``color``."""
+        return WColors.mix_colors(color, WColors.BLACK, weight)
+
+    @staticmethod
+    def mix_light(color, weight: float = 0.9) -> str:
+        """Return a lightened version of ``color``."""
+        return WColors.mix_colors(color, WColors.WHITE, weight)
+
+    @staticmethod
+    def blend(background, foreground, alpha: float = 0.5) -> str:
+        """Alpha-blend ``foreground`` over ``background`` (CSS ``rgba`` style)."""
+        assert 0 <= alpha <= 1, "alpha must be between 0 and 1"
+        bg = WColors._to_rgb(background)
+        fg = WColors._to_rgb(foreground)
+        return WColors.rgb_to_hex(
+            tuple(round(a * (1 - alpha) + b * alpha) for a, b in zip(bg, fg))
+        )
+
+    # Manipulation
+    @staticmethod
+    def _adjust_hsl(color, dh: float = 0.0, ds: float = 0.0, dl: float = 0.0) -> str:
+        rgb = WColors._to_rgb(color)
+        h, s, l = WColors.rgb_to_hsl(rgb)
+        h = (h + dh) % 1.0
+        s = max(0.0, min(1.0, s + ds))
+        l = max(0.0, min(1.0, l + dl))
+        return WColors.rgb_to_hex(WColors.hsl_to_rgb((h, s, l)))
+
+    @staticmethod
+    def lighten(color, amount: float = 0.1) -> str:
+        """Increase lightness by ``amount`` (0–1)."""
+        return WColors._adjust_hsl(color, dl=abs(amount))
+
+    @staticmethod
+    def darken(color, amount: float = 0.1) -> str:
+        """Decrease lightness by ``amount`` (0–1)."""
+        return WColors._adjust_hsl(color, dl=-abs(amount))
+
+    @staticmethod
+    def saturate(color, amount: float = 0.1) -> str:
+        """Increase saturation by ``amount`` (0–1)."""
+        return WColors._adjust_hsl(color, ds=abs(amount))
+
+    @staticmethod
+    def desaturate(color, amount: float = 0.1) -> str:
+        """Decrease saturation by ``amount`` (0–1)."""
+        return WColors._adjust_hsl(color, ds=-abs(amount))
+
+    @staticmethod
+    def rotate(color, degrees: float) -> str:
+        """Rotate the hue by ``degrees`` (positive = clockwise)."""
+        return WColors._adjust_hsl(color, dh=degrees / 360.0)
+
+    @staticmethod
+    def grayscale(color) -> str:
+        """Return the grayscale equivalent using the luminance weights."""
+        r, g, b = WColors._to_rgb(color)
+        y = round(0.299 * r + 0.587 * g + 0.114 * b)
+        return WColors.rgb_to_hex((y, y, y))
+
+    @staticmethod
+    def invert(color) -> str:
+        """Return the RGB-inverted color."""
+        r, g, b = WColors._to_rgb(color)
+        return WColors.rgb_to_hex((255 - r, 255 - g, 255 - b))
+
+    # Palettes
+    @staticmethod
+    def complementary(color) -> str:
+        """The color 180° opposite on the color wheel."""
+        return WColors.rotate(color, 180)
+
+    @staticmethod
+    def triadic(color) -> List[str]:
+        """Three evenly spaced colors (120° apart)."""
+        return [WColors.rotate(color, d) for d in (0, 120, 240)]
+
+    @staticmethod
+    def tetradic(color) -> List[str]:
+        """Four evenly spaced colors (90° apart)."""
+        return [WColors.rotate(color, d) for d in (0, 90, 180, 270)]
+
+    @staticmethod
+    def analogous(color, count: int = 3, step: float = 30) -> List[str]:
+        """``count`` colors evenly spread around the input hue."""
+        if count < 1:
+            raise ValueError("count must be >= 1")
+        start = -(count - 1) / 2 * step
+        return [WColors.rotate(color, start + i * step) for i in range(count)]
+
+    @staticmethod
+    def gradient(start, end, steps: int) -> List[str]:
+        """Return ``steps`` evenly interpolated colors between two inputs."""
+        if steps < 2:
+            raise ValueError("steps must be >= 2")
+        c1 = WColors._to_rgb(start)
+        c2 = WColors._to_rgb(end)
+        return [
+            WColors.rgb_to_hex(
+                tuple(round(a + (b - a) * (i / (steps - 1))) for a, b in zip(c1, c2))
+            )
+            for i in range(steps)
+        ]
+
+    @staticmethod
+    def shades(color, count: int = 5) -> List[str]:
+        """``count`` colors from ``color`` progressively toward black."""
+        return WColors.gradient(color, "#000000", count)
+
+    @staticmethod
+    def tints(color, count: int = 5) -> List[str]:
+        """``count`` colors from ``color`` progressively toward white."""
+        return WColors.gradient(color, "#ffffff", count)
 
     @staticmethod
     def random(
         exclude: Optional[List["WColors"]] = None,
         weights: Optional[Dict["WColors", int]] = None,
+        seed: Optional[int] = None,
     ) -> Optional["WColors"]:
-        """
-        Selects a random color, with optional exclusions and weights.
+        """Select a random color, optionally excluding some and weighting others.
 
         Args:
-            exclude: A list of colors members to exclude from the selection.
-            weights: A dictionary mapping color members to their respective weights for weighted random selection.
+            exclude: Colors that should never be selected.
+            weights: Relative weights for each color.
+            seed: Optional seed for reproducible results.
 
         Returns:
-            A randomly selected color, or None if all members are excluded.
+            A random :class:`WColors` member, or ``None`` when every color
+            was excluded.
         """
+        rng = random.Random(seed) if seed is not None else random
         choices = list(WColors)
         if exclude:
-            choices = [member for member in choices if member not in exclude]
+            excluded = set(exclude)
+            choices = [m for m in choices if m not in excluded]
             if not choices:
                 return None
         if weights:
-            weights_list = [weights.get(c, 1) for c in choices]
-            return random.choices(choices, weights=weights_list)[0]
-        return random.choice(choices)
+            w = [weights.get(c, 1) for c in choices]
+            return rng.choices(choices, weights=w)[0]
+        return rng.choice(choices)
 
     def __repr__(self) -> str:
         return str(self)
@@ -77,10 +342,10 @@ class WColors(str, Enum):
     def __str__(self) -> str:
         return self.value
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(self.value)
 
-    def __eq__(self, other):
+    def __eq__(self, other) -> bool:
         if isinstance(other, Enum):
             return self.value == other.value
         return self.value == other
@@ -90,36 +355,41 @@ class WColors(str, Enum):
         return f"{self.value},{opacity}"
 
     @property
-    def rgb(self) -> Tuple[int]:
+    def rgb(self) -> Tuple[int, int, int]:
         return WColors.hex_to_rgb(self.value)
+
+    @property
+    def hsl(self) -> Tuple[float, float, float]:
+        """Return ``(hue, saturation, lightness)`` — all in ``[0.0, 1.0]``."""
+        return WColors.rgb_to_hsl(self.rgb)
+
+    @property
+    def hsv(self) -> Tuple[float, float, float]:
+        """Return ``(hue, saturation, value)`` — all in ``[0.0, 1.0]``."""
+        return WColors.rgb_to_hsv(self.rgb)
 
     @property
     def luminance(self) -> float:
         return WColors.luminance_value(self.value)
 
-    @staticmethod
-    def mix_colors(
-        color1: "WColors" | Tuple[int],
-        color2: "WColors" | Tuple[int],
-        weight: float = 0.9,
-    ) -> str:
-        return WColors.rgb_to_hex(
-            [
-                (c1 * weight) + c2 * (1 - weight)
-                for c1, c2 in zip(
-                    color1.rgb if isinstance(color1, str) else color1,
-                    color2.rgb if isinstance(color2, str) else color2,
-                )
-            ]
-        )
+    @property
+    def is_light(self) -> bool:
+        return self.luminance > 0.5
 
-    @staticmethod
-    def mix_dark(color: "WColors", weight: float = 0.9) -> str:
-        return WColors.mix_colors(color, WColors.BLACK, weight)
+    @property
+    def is_dark(self) -> bool:
+        return not self.is_light
 
-    @staticmethod
-    def mix_light(color: "WColors", weight: float = 0.9) -> str:
-        return WColors.mix_colors(color, WColors.WHITE, weight)
+    def with_alpha(self, alpha: float) -> str:
+        """Return ``"#rrggbb,alpha"`` — handy for ``flet`` controls."""
+        assert 0 <= alpha <= 1, "alpha must be between 0 and 1"
+        return f"{self.value},{alpha}"
+
+    def to_rgba(self, alpha: float = 1.0) -> str:
+        """Return an ``rgba(r, g, b, a)`` CSS string."""
+        assert 0 <= alpha <= 1, "alpha must be between 0 and 1"
+        r, g, b = self.rgb
+        return f"rgba({r}, {g}, {b}, {alpha})"
 
     RED = "#FF0000"
     CHERRY_RED = "#990F02"
